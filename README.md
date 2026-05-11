@@ -26,7 +26,7 @@ Completar:
 
 ```json
 {
-  "project_id": 237419,
+  "project_id": TU_PROJECT_ID,
   "hacknplan_api_key": "TU_HACKNPLAN_API_KEY",
   "base_url": "https://api.hacknplan.com/v0",
   "backlog_board_id": 0,
