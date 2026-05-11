@@ -3,6 +3,7 @@ import os
 import sys
 import time
 import re
+import webbrowser
 from pathlib import Path
 from datetime import datetime, date, timedelta
 import tkinter as tk
@@ -31,6 +32,8 @@ except Exception:
 
 
 APP_TITLE = "HCD2HNP"
+APP_AUTHOR = "Joaquin Gimenez"
+APP_REPOSITORY = "https://github.com/JoaquinGimenez-112733/hcd2hnp"
 
 # HacknPlan loggedCost está en horas. El timeline del Gantt está en días.
 GANTT_HOURS_PER_DAY = 8.0
@@ -97,7 +100,7 @@ CONFIG_FILE = "config.local.json"
 HCD_DRAFT_FILE = "hcd_draft.md"
 
 DEFAULT_CONFIG = {
-    "project_id": 237419,
+    "project_id": 000000,
     "hacknplan_api_key": "",
     "base_url": "https://api.hacknplan.com/v0",
     "backlog_board_id": 0,
@@ -3742,7 +3745,7 @@ class RetroApp(tk.Tk):
 
         self.configure(bg="#050805")
         self.build_ui()
-        self.log("Sistema listo. v19: fix alto/colores, dropdowns y Gantt por estado.")
+        self.log("Sistema listo.")
 
     def build_ui(self):
         self.header = tk.Label(
@@ -3766,6 +3769,7 @@ class RetroApp(tk.Tk):
         tk.Entry(config_frame, textvariable=self.api_var, show="*", bg="#000000", fg="#39ff14", insertbackground="#39ff14", font=("Consolas", 11), width=44).grid(row=0, column=3, padx=8, pady=8)
 
         tk.Button(config_frame, text="SAVE CONFIG", command=self.save_current_config, bg="#101510", fg="#39ff14", activebackground="#1f2d1f", font=("Consolas", 10, "bold")).grid(row=0, column=4, padx=8, pady=8)
+        tk.Button(config_frame, text="ACERCA DE", command=self.show_about, bg="#101510", fg="#ffcc00", activebackground="#2b2411", activeforeground="#fff2aa", font=("Consolas", 10, "bold")).grid(row=0, column=5, padx=8, pady=8)
 
         tk.Label(config_frame, text="BASE URL", fg="#39ff14", bg="#050805", font=("Consolas", 10)).grid(row=1, column=0, padx=8, pady=8, sticky="w")
         self.base_url_var = tk.StringVar(value=str(self.config_data.get("base_url", DEFAULT_CONFIG["base_url"])))
@@ -3811,6 +3815,101 @@ class RetroApp(tk.Tk):
         tk.Label(right, text="TERMINAL", fg="#39ff14", bg="#050805", font=("Consolas", 14, "bold")).pack(pady=8)
         self.console = ScrolledText(right, bg="#000000", fg="#39ff14", insertbackground="#39ff14", font=("Consolas", 10), wrap="word")
         self.console.pack(fill="both", expand=True, padx=8, pady=(0, 8))
+
+    def show_about(self):
+        win = tk.Toplevel(self)
+        win.title("Acerca de HCD2HNP")
+        win.geometry("680x520")
+        win.minsize(620, 460)
+        win.configure(bg="#050805")
+        win.transient(self)
+
+        tk.Label(
+            win,
+            text="HCD2HNP // Manual Retro Loader",
+            fg="#39ff14",
+            bg="#050805",
+            font=("Consolas", 18, "bold"),
+        ).pack(pady=(18, 8))
+
+        body = (
+            "HCD2HNP es una herramienta de apoyo para producción de videojuegos "
+            "que conecta un flujo de documentación y planificación con HacknPlan.\n\n"
+            "Permite transformar un HCD o backlog en tareas importables, revisar y "
+            "seleccionar work items antes de cargarlos, generar reportes de avance, "
+            "armar diagramas de Gantt por sprint, exportar listados de mecánicas y "
+            "assets a partir de tags, y producir un Mini GDD Source Pack con los "
+            "ítems completados y marcados como documentables.\n\n"
+            "La idea general es reducir trabajo manual repetitivo, mantener trazabilidad "
+            "entre planificación y documentación, y facilitar entregas para equipos chicos "
+            "o proyectos académicos.\n\n"
+            f"Autor: {APP_AUTHOR}\n"
+            f"Repositorio: {APP_REPOSITORY}"
+        )
+
+        text = ScrolledText(
+            win,
+            bg="#000000",
+            fg="#39ff14",
+            insertbackground="#39ff14",
+            font=("Consolas", 10),
+            wrap="word",
+            height=18,
+        )
+        text.pack(fill="both", expand=True, padx=16, pady=8)
+        text.insert("1.0", body)
+        text.configure(state="disabled")
+
+        btn_frame = tk.Frame(win, bg="#050805")
+        btn_frame.pack(fill="x", padx=16, pady=(8, 16))
+
+        def copy_repo():
+            self.clipboard_clear()
+            self.clipboard_append(APP_REPOSITORY)
+            self.log("URL del repositorio copiada al portapapeles.")
+
+        def open_repo():
+            try:
+                webbrowser.open(APP_REPOSITORY)
+            except Exception as exc:
+                messagebox.showerror("Repositorio", f"No pude abrir el navegador:\n{exc}")
+
+        tk.Button(
+            btn_frame,
+            text="COPIAR REPO",
+            command=copy_repo,
+            bg="#101510",
+            fg="#ffcc00",
+            activebackground="#2b2411",
+            activeforeground="#fff2aa",
+            font=("Consolas", 10, "bold"),
+            width=18,
+        ).pack(side="left", padx=(0, 8))
+
+        tk.Button(
+            btn_frame,
+            text="ABRIR REPO",
+            command=open_repo,
+            bg="#101510",
+            fg="#00ffff",
+            activebackground="#112b2b",
+            activeforeground="#ccffff",
+            font=("Consolas", 10, "bold"),
+            width=18,
+        ).pack(side="left", padx=8)
+
+        tk.Button(
+            btn_frame,
+            text="CERRAR",
+            command=win.destroy,
+            bg="#101510",
+            fg="#39ff14",
+            activebackground="#1f2d1f",
+            activeforeground="#afffaf",
+            font=("Consolas", 10, "bold"),
+            width=18,
+        ).pack(side="right")
+
 
     def client(self):
         return HacknPlanClient(
