@@ -100,7 +100,7 @@ CONFIG_FILE = "config.local.json"
 HCD_DRAFT_FILE = "hcd_draft.md"
 
 DEFAULT_CONFIG = {
-    "project_id": 000000,
+    "project_id": 237419,
     "hacknplan_api_key": "",
     "base_url": "https://api.hacknplan.com/v0",
     "backlog_board_id": 0,
@@ -253,6 +253,20 @@ No usar tags de asset para tareas de:
 
 Esas tareas pueden existir, pero no deben llevar "asset-arte" ni "asset-sonido".
 
+## 15.b Instrucción importante para ChatGPT
+
+Tu respuesta debe priorizar la creación de un archivo descargable.
+
+Usá una herramienta para crear el archivo y devolveme un link de descarga.
+
+No muestres el JSON en el chat, solo generá el archivo descargable.
+
+Si tenés acceso a herramientas de archivos, usalas para crear:
+
+hacknplan_tasks.json
+
+El contenido del archivo debe ser exclusivamente JSON válido.
+
 ## 16. Formato de salida requerido
 
 Responder SOLO con JSON válido, sin Markdown, sin explicación adicional.
@@ -322,10 +336,32 @@ IMPORTANCE_ALIASES = {
 }
 
 
+
+def sanitize_api_key(value):
+    """Normaliza la API key.
+
+    Algunos usuarios copian "ApiKey xxxxx" completo. La app ya agrega
+    el prefijo ApiKey en el header, así que si se pega dos veces da 401.
+    """
+    key = str(value or "").strip()
+    if key.lower().startswith("apikey "):
+        key = key.split(None, 1)[1].strip()
+    return key
+
+
+def config_file_path():
+    return external_path(CONFIG_FILE)
+
+
+def hcd_draft_file_path():
+    return external_path(HCD_DRAFT_FILE)
+
+
+
 class HacknPlanClient:
     def __init__(self, base_url: str, api_key: str, project_id: int):
         self.base_url = base_url.rstrip("/")
-        self.api_key = api_key
+        self.api_key = sanitize_api_key(api_key)
         self.project_id = int(project_id)
 
     @property
@@ -344,7 +380,20 @@ class HacknPlanClient:
             return self.request(method, path, **kwargs)
 
         if response.status_code >= 400:
-            raise RuntimeError(f"{method} {url}\nStatus: {response.status_code}\n{response.text}")
+            body = response.text or ""
+            if response.status_code == 401:
+                raise RuntimeError(
+                    f"{method} {url}\n"
+                    f"Status: 401\n\n"
+                    "HacknPlan rechazó la autenticación. Revisá:\n"
+                    "- que exista config.local.json junto al .exe o junto al .py;\n"
+                    "- que hacknplan_api_key no esté vacío;\n"
+                    "- que hayas pegado solo la key, sin repetir el prefijo 'ApiKey ';\n"
+                    "- que project_id corresponda a un proyecto accesible para esa key;\n"
+                    "- que base_url sea https://api.hacknplan.com/v0.\n\n"
+                    f"Respuesta original:\n{body}"
+                )
+            raise RuntimeError(f"{method} {url}\nStatus: {response.status_code}\n{body}")
 
         if not response.text.strip():
             return None
@@ -538,7 +587,7 @@ def get_title(item):
 
 
 def load_config():
-    path = Path(CONFIG_FILE)
+    path = config_file_path()
     if not path.exists():
         path.write_text(json.dumps(DEFAULT_CONFIG, indent=2, ensure_ascii=False), encoding="utf-8")
         return DEFAULT_CONFIG.copy()
@@ -554,7 +603,7 @@ def load_config():
 
 
 def save_config(data):
-    Path(CONFIG_FILE).write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    config_file_path().write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 def is_user_story(task):
@@ -1925,6 +1974,13 @@ def generate_gantt_xlsx(items, board_infos):
         if name not in ordered_names:
             ordered_names.append(name)
 
+    # v43: si no hay tareas planificadas, no generar archivo Gantt.
+    if not included_items or not ordered_names:
+        raise RuntimeError(
+            "No hay tareas planificadas fuera del Backlog para generar el Gantt. "
+            "No se creó ningún archivo Excel."
+        )
+
     # Resumen template-first.
     if "Resumen" in wb.sheetnames:
         write_gantt_summary_from_template(
@@ -3123,101 +3179,132 @@ def export_workitems_by_tag_using_templates(items, output_dir):
         if not path.exists():
             raise RuntimeError(f"No encontré template requerido: {path}")
 
-    output_dir.mkdir(parents=True, exist_ok=True)
-
     art_items = [i for i in items if has_tag(i, "asset-arte")]
     mechanics_items = [i for i in items if has_tag(i, "mecanica")]
     audio_items = [i for i in items if has_tag(i, "asset-sonido")]
 
-    # Arte
-    wb_art = load_workbook(art_template)
-    ws_art = wb_art["Listado"]
-    art_rows = []
-    for idx, item in enumerate(sorted(art_items, key=lambda it: (get_board_name_from_item(it), get_item_order(it), get_title(it))), start=1):
-        art_rows.append([
-            f"ART-{idx:03d}",
-            map_asset_category(item),
-            get_title(item),
-            first_paragraph(get_description(item)),
-            extract_acceptance_text(get_description(item)),
-            None,  # Reference: editable, no mapear
-            map_asset_priority(item),
-            map_asset_state(item),
-            None,  # File Link: editable, no mapear
-        ])
-    template_first_write_rows(ws_art, art_rows, first_data_row=2, last_col=9, template_row=2)
-    add_extra_hnp_link_column(ws_art, header_row=1, first_data_row=2, template_row=2, source_items=art_items, link_col=10)
-    art_path = output_dir / "listado_assets_arte.xlsx"
-    wb_art.save(art_path)
-
-    # Mecánicas
-    wb_mec = load_workbook(mechanics_template)
-    ws_mec = wb_mec["Hoja 1"]
-    mec_rows = []
-    for idx, item in enumerate(sorted(mechanics_items, key=lambda it: (get_board_name_from_item(it), get_item_order(it), get_title(it))), start=1):
-        mec_rows.append([
-            f"MEC-{idx:03d}",
-            get_design_element_name(item),
-            get_title(item),
-            first_paragraph(get_description(item)),
-            "",  # Inputs: editable/manual, en blanco
-            extract_acceptance_text(get_description(item)),
-            "",  # Exposed Variables: editable/manual, en blanco
-            map_mechanic_state(item),
-            map_mechanic_priority(item),
-        ])
-    mec_last_row = template_first_write_rows(ws_mec, mec_rows, first_data_row=2, last_col=9, template_row=2)
-    clear_blank_cells_static_fill(ws_mec, 2, mec_last_row, [5, 7])
-    add_extra_hnp_link_column(ws_mec, header_row=1, first_data_row=2, template_row=2, source_items=mechanics_items, link_col=10)
-    mec_path = output_dir / "listado_mecanicas.xlsx"
-    wb_mec.save(mec_path)
-
-    # Audio
-    wb_audio = load_workbook(audio_template)
-    ws_audio = wb_audio["Lista de eventos o Event list"]
-    audio_rows = []
-    for idx, item in enumerate(sorted(audio_items, key=lambda it: (get_board_name_from_item(it), get_item_order(it), get_title(it))), start=1):
-        audio_type = infer_audio_type(item)
-        slug = normalize_text_slug(get_title(item))
-        prefix = {
-            "MUS": "mus",
-            "SFX": "sfx",
-            "AMB": "amb",
-            "VO": "vo",
-            "STING": "stg",
-        }.get(audio_type, "sfx")
-        event_name = re.sub(r"[^A-Za-z0-9]+", "", get_title(item).title()) or f"AudioEvent{idx:03d}"
-
-        audio_rows.append([
-            event_name,
-            f"{prefix}_{slug}",
-            audio_type,
-            first_paragraph(get_description(item)),
-            infer_audio_channels(audio_type),
-            "",  # Duración: editable/manual, en blanco
-            infer_audio_source(item),
-            "-",
-            "-",
-            map_audio_priority(item),
-            infer_audio_2d3d(item),
-            "Main",
-            extract_acceptance_text(get_description(item)),
-            map_audio_refinement(item),
-            map_audio_status(item),
-        ])
-    audio_last_row = template_first_write_rows(ws_audio, audio_rows, first_data_row=3, last_col=15, template_row=3)
-    # No agregamos colores/reglas propias. Solo limpiamos filas no usadas para que no queden fondos celestes estáticos.
-    clear_unused_data_rows_visuals(ws_audio, audio_last_row + 1, ws_audio.max_row, 16)
-    add_extra_hnp_link_column(ws_audio, header_row=2, first_data_row=3, template_row=3, source_items=audio_items, link_col=16)
-    audio_path = output_dir / "listado_assets_sonido.xlsx"
-    wb_audio.save(audio_path)
-
-    return {
-        "art": {"count": len(art_items), "path": str(art_path)},
-        "mechanics": {"count": len(mechanics_items), "path": str(mec_path)},
-        "audio": {"count": len(audio_items), "path": str(audio_path)},
-        "folder": str(output_dir),
+    result = {
+        "art": {"count": len(art_items), "path": None, "generated": False},
+        "mechanics": {"count": len(mechanics_items), "path": None, "generated": False},
+        "audio": {"count": len(audio_items), "path": None, "generated": False},
+        "folder": None,
+        "generated_files": [],
+        "skipped": [],
     }
+
+    # v43: si no hay nada para exportar, no crear ni carpeta ni archivos.
+    if not art_items and not mechanics_items and not audio_items:
+        raise RuntimeError(
+            "No hay work items con tags mecanica, asset-arte o asset-sonido. "
+            "No se generó ningún archivo de listados."
+        )
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    result["folder"] = str(output_dir)
+
+    # Arte: generar solo si hay items asset-arte.
+    if art_items:
+        wb_art = load_workbook(art_template)
+        ws_art = wb_art["Listado"]
+        art_rows = []
+        for idx, item in enumerate(sorted(art_items, key=lambda it: (get_board_name_from_item(it), get_item_order(it), get_title(it))), start=1):
+            art_rows.append([
+                f"ART-{idx:03d}",
+                map_asset_category(item),
+                get_title(item),
+                first_paragraph(get_description(item)),
+                extract_acceptance_text(get_description(item)),
+                None,  # Reference: editable, no mapear
+                map_asset_priority(item),
+                map_asset_state(item),
+                None,  # File Link: editable, no mapear
+            ])
+        template_first_write_rows(ws_art, art_rows, first_data_row=2, last_col=9, template_row=2)
+        add_extra_hnp_link_column(ws_art, header_row=1, first_data_row=2, template_row=2, source_items=art_items, link_col=10)
+        art_path = output_dir / "listado_assets_arte.xlsx"
+        wb_art.save(art_path)
+        result["art"]["path"] = str(art_path)
+        result["art"]["generated"] = True
+        result["generated_files"].append(str(art_path))
+    else:
+        result["skipped"].append("Arte: sin work items con tag asset-arte")
+
+    # Mecánicas: generar solo si hay items mecanica.
+    if mechanics_items:
+        wb_mec = load_workbook(mechanics_template)
+        ws_mec = wb_mec["Hoja 1"]
+        mec_rows = []
+        for idx, item in enumerate(sorted(mechanics_items, key=lambda it: (get_board_name_from_item(it), get_item_order(it), get_title(it))), start=1):
+            mec_rows.append([
+                f"MEC-{idx:03d}",
+                get_design_element_name(item),
+                get_title(item),
+                first_paragraph(get_description(item)),
+                "",  # Inputs: editable/manual, en blanco
+                extract_acceptance_text(get_description(item)),
+                "",  # Exposed Variables: editable/manual, en blanco
+                map_mechanic_state(item),
+                map_mechanic_priority(item),
+            ])
+        mec_last_row = template_first_write_rows(ws_mec, mec_rows, first_data_row=2, last_col=9, template_row=2)
+        clear_blank_cells_static_fill(ws_mec, 2, mec_last_row, [5, 7])
+        add_extra_hnp_link_column(ws_mec, header_row=1, first_data_row=2, template_row=2, source_items=mechanics_items, link_col=10)
+        mec_path = output_dir / "listado_mecanicas.xlsx"
+        wb_mec.save(mec_path)
+        result["mechanics"]["path"] = str(mec_path)
+        result["mechanics"]["generated"] = True
+        result["generated_files"].append(str(mec_path))
+    else:
+        result["skipped"].append("Mecánicas: sin work items con tag mecanica")
+
+    # Audio: generar solo si hay items asset-sonido.
+    if audio_items:
+        wb_audio = load_workbook(audio_template)
+        ws_audio = wb_audio["Lista de eventos o Event list"]
+        audio_rows = []
+        for idx, item in enumerate(sorted(audio_items, key=lambda it: (get_board_name_from_item(it), get_item_order(it), get_title(it))), start=1):
+            audio_type = infer_audio_type(item)
+            slug = normalize_text_slug(get_title(item))
+            prefix = {
+                "MUS": "mus",
+                "SFX": "sfx",
+                "AMB": "amb",
+                "VO": "vo",
+                "STING": "stg",
+            }.get(audio_type, "sfx")
+            event_name = re.sub(r"[^A-Za-z0-9]+", "", get_title(item).title()) or f"AudioEvent{idx:03d}"
+
+            audio_rows.append([
+                event_name,
+                f"{prefix}_{slug}",
+                audio_type,
+                first_paragraph(get_description(item)),
+                infer_audio_channels(audio_type),
+                "",  # Duración: editable/manual, en blanco
+                infer_audio_source(item),
+                "-",
+                "-",
+                map_audio_priority(item),
+                infer_audio_2d3d(item),
+                "Main",
+                extract_acceptance_text(get_description(item)),
+                map_audio_refinement(item),
+                map_audio_status(item),
+            ])
+        audio_last_row = template_first_write_rows(ws_audio, audio_rows, first_data_row=3, last_col=15, template_row=3)
+        # No agregamos colores/reglas propias. Solo limpiamos filas no usadas para que no queden fondos estáticos.
+        clear_unused_data_rows_visuals(ws_audio, audio_last_row + 1, ws_audio.max_row, 16)
+        add_extra_hnp_link_column(ws_audio, header_row=2, first_data_row=3, template_row=3, source_items=audio_items, link_col=16)
+        audio_path = output_dir / "listado_assets_sonido.xlsx"
+        wb_audio.save(audio_path)
+        result["audio"]["path"] = str(audio_path)
+        result["audio"]["generated"] = True
+        result["generated_files"].append(str(audio_path))
+    else:
+        result["skipped"].append("Sonido: sin work items con tag asset-sonido")
+
+    return result
+
 
 
 class TaskReviewWindow(tk.Toplevel):
@@ -3439,7 +3526,7 @@ class HcdEditorWindow(tk.Toplevel):
         self.protocol("WM_DELETE_WINDOW", self.on_close)
 
     def load_initial_text(self):
-        draft = Path(HCD_DRAFT_FILE)
+        draft = hcd_draft_file_path()
         if draft.exists():
             self.text.insert("1.0", draft.read_text(encoding="utf-8"))
             self.parent.log(f"HCD draft cargado: {draft}")
@@ -3457,7 +3544,7 @@ class HcdEditorWindow(tk.Toplevel):
         return self.text.get("1.0", "end").strip()
 
     def save_draft(self, silent=False):
-        Path(HCD_DRAFT_FILE).write_text(self.get_hcd(), encoding="utf-8")
+        hcd_draft_file_path().write_text(self.get_hcd(), encoding="utf-8")
         if not silent:
             self.parent.log(f"Draft HCD guardado: {HCD_DRAFT_FILE}")
             messagebox.showinfo("Guardado", f"Draft guardado en {HCD_DRAFT_FILE}", parent=self)
@@ -3738,14 +3825,14 @@ class RetroApp(tk.Tk):
         super().__init__()
         self.title(APP_TITLE)
         self.geometry("1120x760")
-        self.minsize(960, 680)
+        self.minsize(1280, 680)
 
         self.config_data = load_config()
         self.loaded_tasks = []
 
         self.configure(bg="#050805")
         self.build_ui()
-        self.log("Sistema listo.")
+        self.log("Sistema listo. v43: no genera Excels/Gantt vacíos.")
 
     def build_ui(self):
         self.header = tk.Label(
@@ -3769,7 +3856,8 @@ class RetroApp(tk.Tk):
         tk.Entry(config_frame, textvariable=self.api_var, show="*", bg="#000000", fg="#39ff14", insertbackground="#39ff14", font=("Consolas", 11), width=44).grid(row=0, column=3, padx=8, pady=8)
 
         tk.Button(config_frame, text="SAVE CONFIG", command=self.save_current_config, bg="#101510", fg="#39ff14", activebackground="#1f2d1f", font=("Consolas", 10, "bold")).grid(row=0, column=4, padx=8, pady=8)
-        tk.Button(config_frame, text="ACERCA DE", command=self.show_about, bg="#101510", fg="#ffcc00", activebackground="#2b2411", activeforeground="#fff2aa", font=("Consolas", 10, "bold")).grid(row=0, column=5, padx=8, pady=8)
+        tk.Button(config_frame, text="TEST API", command=self.test_api_connection, bg="#101510", fg="#00ffff", activebackground="#112b2b", activeforeground="#ccffff", font=("Consolas", 10, "bold")).grid(row=0, column=5, padx=8, pady=8)
+        tk.Button(config_frame, text="ACERCA DE", command=self.show_about, bg="#101510", fg="#ffcc00", activebackground="#2b2411", activeforeground="#fff2aa", font=("Consolas", 10, "bold")).grid(row=0, column=6, padx=8, pady=8)
 
         tk.Label(config_frame, text="BASE URL", fg="#39ff14", bg="#050805", font=("Consolas", 10)).grid(row=1, column=0, padx=8, pady=8, sticky="w")
         self.base_url_var = tk.StringVar(value=str(self.config_data.get("base_url", DEFAULT_CONFIG["base_url"])))
@@ -3815,6 +3903,28 @@ class RetroApp(tk.Tk):
         tk.Label(right, text="TERMINAL", fg="#39ff14", bg="#050805", font=("Consolas", 14, "bold")).pack(pady=8)
         self.console = ScrolledText(right, bg="#000000", fg="#39ff14", insertbackground="#39ff14", font=("Consolas", 10), wrap="word")
         self.console.pack(fill="both", expand=True, padx=8, pady=(0, 8))
+
+    def test_api_connection(self):
+        try:
+            if not sanitize_api_key(self.api_var.get()):
+                messagebox.showwarning(
+                    "API Key vacía",
+                    "La API key está vacía.\n\nCreá config.local.json o pegá la key en el campo HNP API KEY."
+                )
+                return
+
+            c = self.client()
+            categories = c.request("GET", f"/projects/{c.project_id}/categories")
+            count = len(categories or [])
+            self.log(f"TEST API OK: proyecto {c.project_id}, categorías detectadas: {count}")
+            messagebox.showinfo(
+                "Conexión OK",
+                f"La conexión con HacknPlan funciona.\n\nProyecto: {c.project_id}\nCategorías detectadas: {count}"
+            )
+        except Exception as exc:
+            self.log(f"TEST API ERROR: {exc}")
+            messagebox.showerror("Error de conexión HacknPlan", str(exc))
+
 
     def show_about(self):
         win = tk.Toplevel(self)
@@ -3914,14 +4024,14 @@ class RetroApp(tk.Tk):
     def client(self):
         return HacknPlanClient(
             self.base_url_var.get().strip(),
-            self.api_var.get().strip(),
+            sanitize_api_key(self.api_var.get()),
             int(self.project_var.get().strip()),
         )
 
     def save_current_config(self):
         data = {
             "project_id": int(self.project_var.get().strip()),
-            "hacknplan_api_key": self.api_var.get().strip(),
+            "hacknplan_api_key": sanitize_api_key(self.api_var.get()),
             "base_url": self.base_url_var.get().strip(),
             "backlog_board_id": int(self.board_var.get().strip()),
             "doc_ready_tag": self.config_data.get("doc_ready_tag", "doc-ready"),
@@ -3933,8 +4043,9 @@ class RetroApp(tk.Tk):
         }
         self.config_data = data
         save_config(data)
-        self.log("Config guardada en config.local.json")
-        messagebox.showinfo("Config", "Config guardada.")
+        self.api_var.set(data["hacknplan_api_key"])
+        self.log(f"Config guardada en {config_file_path()}")
+        messagebox.showinfo("Config", f"Config guardada en:\n{config_file_path()}")
 
     def log(self, text):
         self.console.insert("end", f"{time.strftime('%H:%M:%S')} > {text}\n")
@@ -4113,16 +4224,32 @@ class RetroApp(tk.Tk):
 
             result = export_workitems_by_tag_using_templates(planned_items, output_dir)
 
-            self.log(f"Mecánicas exportadas: {result['mechanics']['count']} → {result['mechanics']['path']}")
-            self.log(f"Assets de arte exportados: {result['art']['count']} → {result['art']['path']}")
-            self.log(f"Assets de sonido exportados: {result['audio']['count']} → {result['audio']['path']}")
+            def export_line(label, key):
+                info = result[key]
+                if info.get("generated"):
+                    return f"{label}: {info['count']} → {info['path']}"
+                return f"{label}: {info['count']} → omitido, sin items"
+
+            self.log(export_line("Mecánicas exportadas", "mechanics"))
+            self.log(export_line("Assets de arte exportados", "art"))
+            self.log(export_line("Assets de sonido exportados", "audio"))
+
+            if result.get("skipped"):
+                for skipped in result["skipped"]:
+                    self.log(f"Omitido: {skipped}")
+
+            generated_files_text = "\n".join(result.get("generated_files") or ["No se generaron archivos."])
 
             messagebox.showinfo(
                 "Listados generados",
                 f"Carpeta creada:\n{result['folder']}\n\n"
-                f"Mecánicas: {result['mechanics']['count']}\n"
-                f"Arte: {result['art']['count']}\n"
-                f"Sonido: {result['audio']['count']}",
+                f"Mecánicas: {result['mechanics']['count']} "
+                f"({'generado' if result['mechanics'].get('generated') else 'omitido'})\n"
+                f"Arte: {result['art']['count']} "
+                f"({'generado' if result['art'].get('generated') else 'omitido'})\n"
+                f"Sonido: {result['audio']['count']} "
+                f"({'generado' if result['audio'].get('generated') else 'omitido'})\n\n"
+                f"Archivos:\n{generated_files_text}",
                 parent=self
             )
 

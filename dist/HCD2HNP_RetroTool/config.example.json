@@ -1,0 +1,7 @@
+{
+  "project_id": 000000,
+  "hacknplan_api_key": "TU_HACKNPLAN_API_KEY",
+  "base_url": "https://api.hacknplan.com/v0",
+  "backlog_board_id": 0,
+  "doc_ready_tag": "doc-ready"
+}
