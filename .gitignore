@@ -1,0 +1,7 @@
+config.local.json
+hcd_draft.md
+created_work_items_gui.json
+deleted_work_items_gui.json
+generated/
+__pycache__/
+*.pyc
