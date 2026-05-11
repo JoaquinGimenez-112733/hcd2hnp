@@ -371,6 +371,23 @@ class HacknPlanClient:
             "Content-Type": "application/json",
         }
 
+    def get_project_info(self):
+        """Obtiene datos del proyecto actual."""
+        return self.request("GET", f"/projects/{self.project_id}")
+
+    def get_project_name(self):
+        """Intenta resolver el nombre visible del proyecto."""
+        info = self.get_project_info()
+        if isinstance(info, dict):
+            return (
+                info.get("name")
+                or info.get("title")
+                or info.get("projectName")
+                or info.get("displayName")
+                or f"Proyecto {self.project_id}"
+            )
+        return f"Proyecto {self.project_id}"
+
     def request(self, method, path, **kwargs):
         url = f"{self.base_url}{path}"
         response = requests.request(method, url, headers=self.headers, timeout=30, **kwargs)
@@ -3825,14 +3842,14 @@ class RetroApp(tk.Tk):
         super().__init__()
         self.title(APP_TITLE)
         self.geometry("1120x760")
-        self.minsize(1280, 680)
+        self.minsize(1320, 680)
 
         self.config_data = load_config()
         self.loaded_tasks = []
 
         self.configure(bg="#050805")
         self.build_ui()
-        self.log("Sistema listo. v43: no genera Excels/Gantt vacíos.")
+        self.log("Sistema listo.")
 
     def build_ui(self):
         self.header = tk.Label(
@@ -3856,14 +3873,21 @@ class RetroApp(tk.Tk):
         tk.Entry(config_frame, textvariable=self.api_var, show="*", bg="#000000", fg="#39ff14", insertbackground="#39ff14", font=("Consolas", 11), width=44).grid(row=0, column=3, padx=8, pady=8)
 
         tk.Button(config_frame, text="SAVE CONFIG", command=self.save_current_config, bg="#101510", fg="#39ff14", activebackground="#1f2d1f", font=("Consolas", 10, "bold")).grid(row=0, column=4, padx=8, pady=8)
-        tk.Button(config_frame, text="TEST API", command=self.test_api_connection, bg="#101510", fg="#00ffff", activebackground="#112b2b", activeforeground="#ccffff", font=("Consolas", 10, "bold")).grid(row=0, column=5, padx=8, pady=8)
-        tk.Button(config_frame, text="ACERCA DE", command=self.show_about, bg="#101510", fg="#ffcc00", activebackground="#2b2411", activeforeground="#fff2aa", font=("Consolas", 10, "bold")).grid(row=0, column=6, padx=8, pady=8)
+        tk.Button(config_frame, text="VERIFY PROJECT", command=self.refresh_project_name, bg="#101510", fg="#ffcc00", activebackground="#2b2411", activeforeground="#fff2aa", font=("Consolas", 10, "bold")).grid(row=0, column=5, padx=8, pady=8)
+        tk.Button(config_frame, text="TEST API", command=self.test_api_connection, bg="#101510", fg="#00ffff", activebackground="#112b2b", activeforeground="#ccffff", font=("Consolas", 10, "bold")).grid(row=0, column=6, padx=8, pady=8)
+        tk.Button(config_frame, text="ACERCA DE", command=self.show_about, bg="#101510", fg="#ffcc00", activebackground="#2b2411", activeforeground="#fff2aa", font=("Consolas", 10, "bold")).grid(row=0, column=7, padx=8, pady=8)
 
-        tk.Label(config_frame, text="BASE URL", fg="#39ff14", bg="#050805", font=("Consolas", 10)).grid(row=1, column=0, padx=8, pady=8, sticky="w")
+        self.project_name_var = tk.StringVar(value="Proyecto no verificado")
+        self.verified_project_id = None
+        self.verified_project_name = None
+        tk.Label(config_frame, text="PROJECT NAME", fg="#39ff14", bg="#050805", font=("Consolas", 10)).grid(row=1, column=0, padx=8, pady=4, sticky="w")
+        tk.Entry(config_frame, textvariable=self.project_name_var, state="readonly", readonlybackground="#000000", fg="#ffcc00", font=("Consolas", 11), width=64).grid(row=1, column=1, columnspan=4, padx=8, pady=4, sticky="we")
+
+        tk.Label(config_frame, text="BASE URL", fg="#39ff14", bg="#050805", font=("Consolas", 10)).grid(row=2, column=0, padx=8, pady=8, sticky="w")
         self.base_url_var = tk.StringVar(value=str(self.config_data.get("base_url", DEFAULT_CONFIG["base_url"])))
-        tk.Entry(config_frame, textvariable=self.base_url_var, bg="#000000", fg="#39ff14", insertbackground="#39ff14", font=("Consolas", 11), width=48).grid(row=1, column=1, columnspan=2, padx=8, pady=8, sticky="w")
+        tk.Entry(config_frame, textvariable=self.base_url_var, bg="#000000", fg="#39ff14", insertbackground="#39ff14", font=("Consolas", 11), width=48).grid(row=2, column=1, columnspan=2, padx=8, pady=8, sticky="w")
 
-        tk.Label(config_frame, text="BACKLOG ID", fg="#39ff14", bg="#050805", font=("Consolas", 10)).grid(row=1, column=3, padx=8, pady=8, sticky="w")
+        tk.Label(config_frame, text="BACKLOG ID", fg="#39ff14", bg="#050805", font=("Consolas", 10)).grid(row=2, column=3, padx=8, pady=8, sticky="w")
         self.board_var = tk.StringVar(value=str(self.config_data.get("backlog_board_id", 0)))
         tk.Entry(config_frame, textvariable=self.board_var, bg="#000000", fg="#39ff14", insertbackground="#39ff14", font=("Consolas", 11), width=8).grid(row=1, column=4, padx=8, pady=8, sticky="w")
 
@@ -3895,7 +3919,7 @@ class RetroApp(tk.Tk):
         tk.Button(left, text="GENERAR GANTT DESDE HACKNPLAN", command=self.generate_gantt_from_hacknplan, bg="#101510", fg="#00ffff", activebackground="#112b2b", activeforeground="#ccffff", font=("Consolas", 10, "bold"), width=38, height=2).pack(pady=12)
         tk.Button(left, text="GENERAR LISTADOS POR TAG", command=self.generate_tag_lists_from_hacknplan, bg="#101510", fg="#ffcc00", activebackground="#2b2411", activeforeground="#fff2aa", font=("Consolas", 10, "bold"), width=38, height=2).pack(pady=6)
         tk.Button(left, text="GENERAR MINI GDD", command=self.generate_mini_gdd_from_hacknplan, bg="#101510", fg="#b388ff", activebackground="#1f1233", activeforeground="#efe1ff", font=("Consolas", 10, "bold"), width=38, height=2).pack(pady=6)
-        tk.Button(left, text="BORRAR TODO EL BACKLOG", command=self.clear_backlog, bg="#190707", fg="#ff4444", activebackground="#3a1010", activeforeground="#ffaaaa", font=("Consolas", 10, "bold"), width=38, height=2).pack(pady=20)
+        tk.Button(left, text="BORRAR TODO", command=self.clear_backlog, bg="#190707", fg="#ff4444", activebackground="#3a1010", activeforeground="#ffaaaa", font=("Consolas", 10, "bold"), width=38, height=2).pack(pady=20)
 
         self.status_var = tk.StringVar(value="Tareas cargadas: 0")
         tk.Label(left, textvariable=self.status_var, fg="#39ff14", bg="#050805", font=("Consolas", 11)).pack(pady=8)
@@ -3903,6 +3927,70 @@ class RetroApp(tk.Tk):
         tk.Label(right, text="TERMINAL", fg="#39ff14", bg="#050805", font=("Consolas", 14, "bold")).pack(pady=8)
         self.console = ScrolledText(right, bg="#000000", fg="#39ff14", insertbackground="#39ff14", font=("Consolas", 10), wrap="word")
         self.console.pack(fill="both", expand=True, padx=8, pady=(0, 8))
+
+    def current_project_id_text(self):
+        return str(self.project_var.get() or "").strip()
+
+    def invalidate_project_verification(self):
+        self.verified_project_id = None
+        self.verified_project_name = None
+        try:
+            self.project_name_var.set("Proyecto no verificado")
+        except Exception:
+            pass
+
+    def require_verified_project_for_write(self, action_label):
+        current_id = self.current_project_id_text()
+
+        if not current_id:
+            messagebox.showwarning(
+                "Proyecto no verificado",
+                "El Project ID está vacío.\n\nCompletá el Project ID y presioná VERIFY PROJECT antes de modificar HacknPlan.",
+                parent=self,
+            )
+            return False
+
+        if self.verified_project_id != current_id:
+            messagebox.showwarning(
+                "Proyecto no verificado",
+                "Antes de modificar HacknPlan tenés que verificar el proyecto.\n\n"
+                f"Acción bloqueada: {action_label}\n\n"
+                f"Project ID actual: {current_id}\n"
+                f"Project verificado: {self.verified_project_id or 'ninguno'}\n\n"
+                "Presioná VERIFY PROJECT o TEST API y confirmá que PROJECT NAME sea correcto.",
+                parent=self,
+            )
+            self.log(f"Acción bloqueada por seguridad: {action_label}. Proyecto no verificado.")
+            return False
+
+        if not self.verified_project_name:
+            messagebox.showwarning(
+                "Proyecto no verificado",
+                "El nombre del proyecto no está verificado.\n\nPresioná VERIFY PROJECT antes de modificar HacknPlan.",
+                parent=self,
+            )
+            self.log(f"Acción bloqueada por seguridad: {action_label}. Project name no verificado.")
+            return False
+
+        return True
+
+
+    def refresh_project_name(self):
+        try:
+            c = self.client()
+            name = c.get_project_name()
+            self.project_name_var.set(name)
+            self.verified_project_id = str(c.project_id)
+            self.verified_project_name = name
+            self.log(f"Proyecto verificado: {name} (ID {c.project_id})")
+            return name
+        except Exception as exc:
+            self.invalidate_project_verification()
+            self.project_name_var.set("No se pudo verificar el proyecto")
+            self.log(f"No se pudo verificar Project Name: {exc}")
+            messagebox.showerror("Verificar proyecto", str(exc), parent=self)
+            return None
+
 
     def test_api_connection(self):
         try:
@@ -3914,12 +4002,14 @@ class RetroApp(tk.Tk):
                 return
 
             c = self.client()
+            project_name = self.refresh_project_name() or f"Proyecto {c.project_id}"
             categories = c.request("GET", f"/projects/{c.project_id}/categories")
             count = len(categories or [])
-            self.log(f"TEST API OK: proyecto {c.project_id}, categorías detectadas: {count}")
+            self.log(f"TEST API OK: {project_name} (ID {c.project_id}), categorías detectadas: {count}")
             messagebox.showinfo(
                 "Conexión OK",
-                f"La conexión con HacknPlan funciona.\n\nProyecto: {c.project_id}\nCategorías detectadas: {count}"
+                f"La conexión con HacknPlan funciona.\n\nProyecto: {project_name}\nID: {c.project_id}\nCategorías detectadas: {count}",
+                parent=self,
             )
         except Exception as exc:
             self.log(f"TEST API ERROR: {exc}")
@@ -4044,6 +4134,7 @@ class RetroApp(tk.Tk):
         self.config_data = data
         save_config(data)
         self.api_var.set(data["hacknplan_api_key"])
+        self.invalidate_project_verification()
         self.log(f"Config guardada en {config_file_path()}")
         messagebox.showinfo("Config", f"Config guardada en:\n{config_file_path()}")
 
@@ -4100,7 +4191,16 @@ class RetroApp(tk.Tk):
             messagebox.showwarning("Sin selección", "No hay tareas seleccionadas para importar.")
             return
 
-        if not messagebox.askyesno("Importar", f"¿Importar {len(selected_tasks)} tareas seleccionadas al backlog?"):
+        if not self.require_verified_project_for_write("Importar tareas al Backlog"):
+            return
+
+        if not messagebox.askyesno(
+            "Importar",
+            f"¿Importar {len(selected_tasks)} tareas seleccionadas al backlog?\n\n"
+            f"Proyecto verificado: {self.verified_project_name}\n"
+            f"Project ID: {self.verified_project_id}",
+            parent=self,
+        ):
             return
 
         try:
@@ -4261,8 +4361,12 @@ class RetroApp(tk.Tk):
     def clear_backlog(self):
         project_id = self.project_var.get().strip()
 
+        if not self.require_verified_project_for_write("Borrar backlog"):
+            return
+
         msg = (
-            f"Esto va a borrar work items del backlog/proyecto {project_id}.\n\n"
+            f"Esto va a borrar work items del proyecto verificado:\n\n"
+            f"{self.verified_project_name} (ID {project_id})\n\n"
             "Es una acción destructiva.\n\n"
             "Primero se borrará una tanda, luego se volverá a consultar, "
             "y se repetirá hasta que no queden items detectados."
@@ -4271,10 +4375,15 @@ class RetroApp(tk.Tk):
         if not messagebox.askyesno("Confirmar borrado total", msg):
             return
 
-        typed = simpledialog.askstring("Confirmación destructiva", "Escribí BORRAR para confirmar:", parent=self)
+        typed = simpledialog.askstring(
+            "Confirmación destructiva",
+            f"Escribí el Project ID exacto para confirmar:\n\n{project_id}",
+            parent=self,
+        )
 
-        if typed != "BORRAR":
-            self.log("Borrado cancelado.")
+        if str(typed or "").strip() != str(project_id):
+            self.log("Borrado cancelado: Project ID no coincidió.")
+            messagebox.showwarning("Cancelado", "No se borró nada porque el Project ID escrito no coincidió.", parent=self)
             return
 
         try:

@@ -1,69 +1,4 @@
 
-## Novedades v43
-
-### No generar archivos vacíos
-
-Se agregaron validaciones para evitar archivos inútiles:
-
-```text
-- Si no hay work items con tag asset-arte, no se genera listado_assets_arte.xlsx.
-- Si no hay work items con tag mecanica, no se genera listado_mecanicas.xlsx.
-- Si no hay work items con tag asset-sonido, no se genera listado_assets_sonido.xlsx.
-- Si no hay ninguna tarea planificada fuera de Backlog, no se genera Gantt.
-```
-
-Esto evita que se exporten archivos con solo el contenido del template.
-
-
-## Novedades v42
-
-### Diagnóstico para errores 401
-
-Se agregó:
-
-```text
-- Botón TEST API.
-- Mensaje de error 401 más claro.
-- Lectura/escritura de config.local.json junto al .exe o junto al .py.
-- Limpieza automática del prefijo ApiKey si el usuario lo pegó junto con la key.
-```
-
-Si aparece:
-
-```text
-GET https://api.hacknplan.com/v0/projects/<id>/categories
-Status: 401
-```
-
-revisar:
-
-```text
-1. Que exista config.local.json junto al ejecutable.
-2. Que hacknplan_api_key tenga una key real.
-3. Que no esté pegado dos veces el prefijo ApiKey.
-4. Que project_id sea accesible para esa cuenta/key.
-5. Que base_url sea https://api.hacknplan.com/v0.
-```
-
-
-## Novedades v41
-
-### Prompt reforzado para JSON descargable
-
-Se ajustó el HCD Template para pedir explícitamente:
-
-```text
-Crear un archivo adjunto descargable llamado hacknplan_tasks.json
-```
-
-También incluye fallback:
-
-```text
-Si tu entorno no permite adjuntar archivos, responder solo con JSON válido.
-```
-
-Esto mejora el comportamiento cuando se prueba el prompt en una conversación nueva de ChatGPT, aunque la descarga depende de que esa conversación tenga habilitada la creación de archivos.
-
 # HCD2HNP — Manual Retro Loader
 
 Herramienta de escritorio para convertir documentación y planificación de un proyecto de videojuego en tareas, reportes y documentos útiles para producción.
@@ -270,19 +205,6 @@ Incluye:
 - criterios de aceptación;
 - descripción original completa.
 
----
-
-### 9. Acerca de
-
-La app incluye un botón **ACERCA DE** con:
-
-- descripción general del programa;
-- autor;
-- link al repositorio;
-- botón para copiar el repo;
-- botón para abrir el repo en el navegador.
-
----
 
 ## Configuración
 
@@ -308,7 +230,7 @@ Ejemplo:
 
 ```json
 {
-  "project_id": 237419,
+  "project_id": "TU_PROJECT_ID",
   "hacknplan_api_key": "TU_API_KEY",
   "base_url": "https://api.hacknplan.com/v0",
   "backlog_board_id": 0,
